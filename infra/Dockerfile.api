@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.7
+FROM python:3.13.18-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_NO_CACHE=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+RUN pip install --no-cache-dir uv==0.12.21
+
+WORKDIR /app
+COPY apps/api/pyproject.toml apps/api/uv.lock apps/api/README.md ./
+RUN uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python
+COPY apps/api/synoda ./synoda
+COPY apps/api/migrations ./migrations
+COPY apps/api/alembic.ini ./
+RUN uv pip install --python /app/.venv/bin/python --no-deps .
+
+FROM python:3.13.18-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONUTF8=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN groupadd --gid 10001 synoda \
+    && useradd --uid 10001 --gid synoda --no-create-home --home-dir /app --shell /usr/sbin/nologin synoda \
+    && mkdir -p /app /tmp
+
+WORKDIR /app
+COPY --from=builder --chown=root:root /app /app
+COPY --chown=root:root infra/scripts /app/infra/scripts
+RUN chmod 0755 /app/infra/scripts/api-entrypoint.sh
+
+USER 10001:10001
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4).read()"]
+
+CMD ["uvicorn", "synoda.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

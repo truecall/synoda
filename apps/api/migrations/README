@@ -1,0 +1,1 @@
+Alembic migrations for the SYNODA PostgreSQL schema. Run with `alembic upgrade head` from apps/api.

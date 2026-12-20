@@ -1,0 +1,46 @@
+# SYNODA edge proxy: static PWA + same-origin /api/* with SSE-safe flushing.
+# SYNODA_SITE_ADDRESS=synoda.example.com enables automatic HTTPS via ACME.
+# For a local HTTP smoke test use SYNODA_SITE_ADDRESS=:80.
+{
+	admin off
+	persist_config off
+}
+
+{$SYNODA_SITE_ADDRESS::80} {
+	@api path /api/*
+	handle @api {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up -X-Forwarded-Host
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "geolocation=(), camera=(), microphone=()"
+			-Server
+		}
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header /icons/* Cache-Control "public, max-age=2592000"
+		header /sw.js Cache-Control "no-cache, no-store, must-revalidate"
+		header /theme-init.js Cache-Control "no-cache"
+		header /manifest.webmanifest Cache-Control "no-cache"
+		header /index.html Cache-Control "no-cache"
+
+		encode zstd gzip
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

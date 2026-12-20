@@ -1,0 +1,23 @@
+name: synoda-dev
+
+services:
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: synoda
+      POSTGRES_PASSWORD: synoda
+      POSTGRES_DB: synoda
+    ports:
+      - "127.0.0.1:55440:5432"
+    volumes:
+      - synoda_dev_pgdata:/var/lib/postgresql/data
+      - ./scripts/init-dev-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synoda -d synoda"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  synoda_dev_pgdata:
