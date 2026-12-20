@@ -35,7 +35,16 @@ SYNODA собирает письма, задачи, встречи и событ
 
 ## Быстрое развёртывание (Debian 13 + Docker)
 
-Нужны: чистый сервер Debian 13, домен с A/AAAA-записью на сервер, открытые 80/443, root/sudo.
+Нужны: чистый сервер Debian 13, домен с A/AAAA-записью на сервер, открытые 80/443, root/sudo. На пустом сервере достаточно двух команд:
+
+```bash
+sudo apt-get update && sudo apt-get install -y curl
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/truecall/synoda/main/infra/bootstrap.sh)"
+```
+
+`bootstrap.sh` установит git и базовые утилиты, склонирует репозиторий в `/opt/synoda` (при повторном запуске — обновит его) и передаст управление `infra/deploy.sh`. Скрипт развёртывания установит Docker Engine + Compose plugin из официального репозитория Docker для Debian, создаст swap 2 ГБ при RAM ≤ 6 ГБ (если swap ещё не активен), сгенерирует секреты и `infra/.env` (0600), запросит домен/владельца/пароль, соберёт контейнеры, применит миграции, создаст два демо-пространства, поднимет Caddy с автоматическим HTTPS и установит systemd-таймер ежедневного backup.
+
+Вручную (если не хочется запускать bootstrap-скрипт):
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
@@ -43,8 +52,6 @@ sudo git clone https://github.com/truecall/synoda.git /opt/synoda
 cd /opt/synoda
 sudo ./infra/deploy.sh
 ```
-
-Скрипт сам установит Docker Engine + Compose plugin из официального репозитория Docker для Debian, сгенерирует секреты и `infra/.env` (0600), запросит домен/владельца/пароль, соберёт контейнеры, применит миграции, создаст два демо-пространства, поднимет Caddy с автоматическим HTTPS и установит systemd-таймер ежедневного backup.
 
 После запуска откройте `https://<ваш-домен>`, войдите под `SYNODA_BOOTSTRAP_EMAIL` и паролем из `infra/.env` (можно сменить в Настройках).
 

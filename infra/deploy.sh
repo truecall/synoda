@@ -31,6 +31,58 @@ valid_email() {
   [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$ ]]
 }
 
+ensure_swap() {
+  local mode="${SYNODA_CREATE_SWAP:-auto}"
+  case "$mode" in
+    false|0|no) return 0 ;;
+  esac
+  local active_swap
+  active_swap="$(swapon --show --noheadings 2>/dev/null || true)"
+  if [ -n "$active_swap" ]; then
+    say "Swap уже настроен — пропускаем создание"
+    return 0
+  fi
+  local mem_mb
+  mem_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
+  if [ "$mode" = "auto" ] && [ "$mem_mb" -gt 6144 ]; then
+    return 0
+  fi
+  local size_mb="${SYNODA_SWAP_SIZE_MB:-2048}"
+  case "$size_mb" in
+    ''|*[!0-9]*) warn "SYNODA_SWAP_SIZE_MB должен быть целым числом — swap не создан"; return 0 ;;
+  esac
+  if [ "$size_mb" -lt 512 ] || [ "$size_mb" -gt 16384 ]; then
+    warn "SYNODA_SWAP_SIZE_MB вне диапазона 512–16384 — swap не создан"
+    return 0
+  fi
+  local avail_mb
+  avail_mb="$(df -Pm / | awk 'NR == 2 {print $4}')"
+  if [ "${avail_mb:-0}" -lt $((size_mb + 1024)) ]; then
+    warn "Недостаточно места на / для swap ${size_mb} МБ (свободно ${avail_mb:-0} МБ) — пропускаем"
+    return 0
+  fi
+  if [ -e /swapfile ]; then
+    warn "/swapfile уже существует, но не активен — создание swap пропущено"
+    return 0
+  fi
+  say "Создание swap ${size_mb} МБ для RAM ${mem_mb} МБ (стабильная сборка и пики памяти)"
+  if ! fallocate -l "${size_mb}M" /swapfile 2>/dev/null; then
+    rm -f -- /swapfile
+    dd if=/dev/zero of=/swapfile bs=1M count="$size_mb" status=none
+  fi
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  if ! swapon /swapfile; then
+    warn "Не удалось включить /swapfile (файловая система не поддерживает swapfile?) — продолжаем без swap"
+    rm -f -- /swapfile
+    return 0
+  fi
+  if ! grep -qE '^/swapfile[[:space:]]' /etc/fstab; then
+    printf '/swapfile none swap sw 0 0\n' >>/etc/fstab
+  fi
+  say "Swap ${size_mb} МБ подключён и добавлен в /etc/fstab"
+}
+
 [ "$(id -u)" -eq 0 ] || die "Запустите скрипт с правами root: sudo $0"
 [ -f "$COMPOSE_FILE" ] || die "Не найден $COMPOSE_FILE. Запускайте скрипт из каталога проекта SYNODA."
 
@@ -254,6 +306,8 @@ set +a
 SITE_ADDRESS="${SYNODA_SITE_ADDRESS:-}"
 PUBLIC_BASE_URL="${SYNODA_PUBLIC_BASE_URL:-}"
 DOMAIN="${SITE_ADDRESS%%:*}"
+
+ensure_swap
 
 say "Проверка конфигурации Docker Compose"
 "${COMPOSE[@]}" config -q

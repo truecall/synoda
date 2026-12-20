@@ -2,6 +2,13 @@
 
 Формат основан на Keep a Changelog; версии — SemVer.
 
+## [Unreleased]
+
+### Added
+
+- `infra/bootstrap.sh` — запуск одной командой на пустом Debian 13: установка базовых пакетов, клонирование/обновление репозитория в `/opt/synoda` и передача в `infra/deploy.sh`.
+- `deploy.sh` автоматически создаёт swap 2 ГБ на серверах с RAM ≤ 6 ГБ, если активного swap ещё нет (`SYNODA_CREATE_SWAP=auto|false`, `SYNODA_SWAP_SIZE_MB`).
+
 ## [0.1.0] — 2026-12-20
 
 ### Added

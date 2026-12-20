@@ -7,17 +7,20 @@
 1. Создайте A (и при необходимости AAAA) запись домена, например `synoda.example.com`, указывающую на публичный IP сервера. Дождитесь обновления DNS: `dig +short synoda.example.com`.
 2. Убедитесь, что порты 80 и 443 не заняты другим веб-сервером: `sudo ss -lntp | grep -E ':(80|443)\b'`.
 3. Откройте 80/443 в облачном firewall/security group. Если используется UFW, `deploy.sh` сам добавит правила, когда UFW уже активен.
-4. Установите Git (и при необходимости откройте доступ к репозиторию по SSH-ключу):
+## 2. Запуск
+
+### Полностью под ключ на пустом сервере
+
+Нужны только root/sudo и `curl`. DNS-запись и открытые 80/443 должны быть готовы заранее.
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git
-sudo git clone https://github.com/truecall/synoda.git /opt/synoda
-cd /opt/synoda
+sudo apt-get update && sudo apt-get install -y curl
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/truecall/synoda/main/infra/bootstrap.sh)"
 ```
 
-Если репозиторий приватный, используйте SSH-клон или deploy key.
+`infra/bootstrap.sh` установит `git`, `ca-certificates`, `curl`, `openssl`, `gnupg`, склонирует репозиторий в `/opt/synoda` (при повторном запуске обновит его до `main`) и вызовет `infra/deploy.sh` с тем же терминалом — интерактивные вопросы о домене и владельце работают.
 
-## 2. Запуск
+### Если репозиторий уже склонирован
 
 ```bash
 cd /opt/synoda
@@ -27,6 +30,7 @@ sudo ./infra/deploy.sh
 Скрипт идемпотентен и:
 
 - проверит Debian, установит Docker Engine и Compose plugin из официального репозитория Docker для Debian;
+- создаст swap 2 ГБ на сервере с RAM ≤ 6 ГБ, если активного swap ещё нет (отключается `SYNODA_CREATE_SWAP=false`, размер — `SYNODA_SWAP_SIZE_MB`);
 - создаст `infra/.env` с правами `600`, сгенерирует `POSTGRES_PASSWORD`, `SYNODA_SECRET_KEY`, `SYNODA_ENCRYPTION_KEY`;
 - запросит домен, email владельца, пароль (Enter — сгенерировать) и отображаемое имя;
 - соберёт образы, применит миграции Alembic, создаст владельца и два пространства («Работа», «Личное») с синтетическими демо-данными;
@@ -77,6 +81,7 @@ sudo docker compose --env-file infra/.env -f infra/compose.yaml up -d --force-re
 - `SYNODA_AI_*` — см. [ai-setup.md](ai-setup.md);
 - `SYNODA_TELEGRAM_BOT_TOKEN` — токен бота для исходящих уведомлений; chat id включается в интерфейсе;
 - `SYNODA_SYNC_INTERVAL_MINUTES`, `SYNODA_RAW_RETENTION_DAYS`, `SYNODA_AUDIT_RETENTION_DAYS`;
+- `SYNODA_CREATE_SWAP` (`auto` по умолчанию; `false` — не создавать swap) и `SYNODA_SWAP_SIZE_MB` (по умолчанию 2048) — host-side параметры `deploy.sh`, приложение их не использует;
 - `BACKUP_*` — только host-скрипты бэкапа, не приложение.
 
 > ⚠️ Не меняйте `SYNODA_ENCRYPTION_KEY` после подключения интеграций: зашифрованные учётные данные станут нечитаемыми. При компрометации ключа смените его и переподключите интеграции. `SYNODA_SECRET_KEY` также влияет на производный ключ шифрования, если `SYNODA_ENCRYPTION_KEY` пуст.
