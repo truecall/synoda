@@ -276,7 +276,12 @@ EOF
   chmod 600 "$ENV_FILE"
 fi
 
-# Some built-in validations rely on these values after loading a pre-existing .env.
+# Load the final environment file (it may have just been generated above) before validation.
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
+
 [ -n "${POSTGRES_PASSWORD:-}" ] || die "POSTGRES_PASSWORD не задан в $ENV_FILE"
 [ "${#POSTGRES_PASSWORD}" -ge 16 ] || warn "POSTGRES_PASSWORD короче 16 символов — рекомендуется сменить."
 [ -f "$INFRA_DIR/scripts/backup.sh" ] || die "Не найден infra/scripts/backup.sh"
