@@ -14,6 +14,15 @@ export function connectorValuesToStrings(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return String(value);
   }
+  // Structured connector options (for example MCP tool_arguments / field_map)
+  // are edited as JSON text in textarea fields.
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return '';
+    }
+  }
   return '';
 }
 
@@ -45,7 +54,15 @@ export function buildConnectorPayload(
   const errors: Record<string, string> = {};
 
   for (const field of fields) {
-    const raw = (values[field.name] ?? '').trim();
+    const value = values[field.name] ?? '';
+    const raw = value.trim();
+    // Whitespace is meaningful for multiline JSON editors and for fields whose
+    // template default/placeholder deliberately includes it (MCP "Bearer ").
+    // Ordinary text values are trimmed for safer backend validation.
+    const keepWhitespace =
+      field.type === 'textarea' ||
+      (typeof field.default === 'string' && field.default !== field.default.trim()) ||
+      (typeof field.placeholder === 'string' && field.placeholder !== field.placeholder.trim());
     if (!raw) {
       if (field.required) errors[field.name] = 'Заполните обязательное поле';
       continue;
@@ -61,7 +78,7 @@ export function buildConnectorPayload(
     } else if (field.secret) {
       credentials[field.name] = raw;
     } else {
-      config[field.name] = raw;
+      config[field.name] = keepWhitespace ? value : raw;
     }
   }
   return { config, credentials, errors };

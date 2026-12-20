@@ -243,3 +243,113 @@ class ActionSendArgs(BaseModel):
         if "\r" in value or "\n" in value:
             raise ValueError("Тема письма не должна содержать переводы строк")
         return value
+
+
+def _validate_provider_url(value: str) -> str:
+    from urllib.parse import urlparse
+
+    url = value.strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("Укажите корректный http(s) URL API")
+    if any(ch.isspace() or ord(ch) < 32 for ch in url) or len(url) > 2000:
+        raise ValueError("URL содержит недопустимые символы")
+    return url
+
+
+class AIProviderCreate(BaseModel):
+    """User-managed model connection. Secrets are sent once and stored encrypted."""
+
+    template_id: str = Field(default="custom_openai", max_length=60)
+    name: str | None = Field(default=None, max_length=120)
+    protocol: Literal["openai_compatible", "anthropic"] | None = None
+    base_url: str = Field(min_length=1, max_length=2000)
+    model: str = Field(min_length=1, max_length=200)
+    api_key: str | None = Field(default=None, max_length=12000)
+    location: Literal["external", "local"] | None = None
+    input_cost_per_million: float | None = Field(default=None, ge=0, le=100_000)
+    output_cost_per_million: float | None = Field(default=None, ge=0, le=100_000)
+    currency: str = Field(default="USD", max_length=8)
+    activate: Literal["primary", "fallback", "none"] = "none"
+
+    @field_validator("base_url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _validate_provider_url(value)
+
+    @field_validator("model", "name")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Значение не может быть пустым")
+        return cleaned
+
+    @field_validator("api_key")
+    @classmethod
+    def _key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        if not cleaned or len(cleaned) > 8 or not cleaned.isalpha():
+            raise ValueError("Валюта должна быть кодом из букв, например USD")
+        return cleaned
+
+
+class AIProviderUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    protocol: Literal["openai_compatible", "anthropic"] | None = None
+    base_url: str | None = Field(default=None, min_length=1, max_length=2000)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    api_key: str | None = Field(default=None, max_length=12000)
+    clear_api_key: bool = False
+    location: Literal["external", "local"] | None = None
+    input_cost_per_million: float | None = Field(default=None, ge=0, le=100_000)
+    output_cost_per_million: float | None = Field(default=None, ge=0, le=100_000)
+    currency: str | None = Field(default=None, max_length=8)
+
+    @field_validator("base_url")
+    @classmethod
+    def _url(cls, value: str | None) -> str | None:
+        return _validate_provider_url(value) if value is not None else None
+
+    @field_validator("model", "name")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Значение не может быть пустым")
+        return cleaned
+
+    @field_validator("api_key")
+    @classmethod
+    def _key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        cleaned = value.strip().upper()
+        if not cleaned or len(cleaned) > 8 or not cleaned.isalpha():
+            raise ValueError("Валюта должна быть кодом из букв, например USD")
+        return cleaned
+
+
+class AIRoutesUpdate(BaseModel):
+    primary_provider_id: uuid.UUID | None = None
+    fallback_provider_id: uuid.UUID | None = None

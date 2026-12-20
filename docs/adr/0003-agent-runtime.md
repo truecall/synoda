@@ -1,4 +1,4 @@
-# ADR 0003 — Собственный ограниченный оркестратор агента и OpenAI-compatible gateway
+# ADR 0003 — Собственный ограниченный оркестратор агента и модельный gateway
 
 - Статус: принято
 - Дата: 2026-12-20
@@ -9,7 +9,7 @@
 
 ## Решение
 
-- `ModelGateway` в `agent/model_gateway.py` вызывает `/chat/completions` любого OpenAI-compatible endpoint через `httpx`. Вендорские SDK не используются. Поддерживаются поля `tools`/`tool_calls`; при HTTP 400 на `tools` выполняется один retry без инструментов.
+- `ModelGateway` в `agent/model_gateway.py` вызывает `/chat/completions` OpenAI-compatible endpoint или `/messages` Anthropic через `httpx`; вендорские SDK не используются. Для OpenAI-compatible поддерживаются `tools`/`tool_calls` (при HTTP 400 на `tools` выполняется один retry без инструментов), для Anthropic выполняется преобразование системных сообщений, `tools`, `tool_use` и `tool_result` в/из формата оркестратора. Провайдеры и их роли primary/fallback настраиваются в UI (таблица `ai_providers`, ключи шифруются); env-маршруты остаются fallback-конфигурацией и имеют более низкий приоритет.
 - Оркестратор в `agent/orchestrator.py` — явный ограниченный цикл: контекст → модель → allowlist инструментов → результат инструмента → модель, не более `SYNODA_AI_MAX_TOOL_ITERATIONS + 1` вызовов.
 - Персистентность — таблицы `ai_threads`, `ai_messages`, `agent_runs`, `model_usage`; checkpoints LangGraph не используются.
 - Память — канонические строки `memories` с версиями, а не скрытое состояние runtime.
@@ -24,7 +24,7 @@
 
 ## Ограничения
 
-- Фоновый анализ есть в ограниченном виде: `agent/analysis.py` по opt-in (`ai_background_analysis`) анализирует только `high`/`critical` события, сохраняет объяснение в `metadata.ai_analysis`, может повысить `low`/`normal` до `high`, но не понижает `critical` и не исполняет предложения/кандидаты в память. Автоматического извлечения обязательств, мультиагентности, голоса, MCP и browser sandbox нет.
+- Фоновый анализ есть в ограниченном виде: `agent/analysis.py` по opt-in (`ai_background_analysis`) анализирует только `high`/`critical` события, сохраняет объяснение в `metadata.ai_analysis`, может повысить `low`/`normal` до `high`, но не понижает `critical` и не исполняет предложения/кандидаты в память. Автоматического извлечения обязательств, мультиагентности, голоса, MCP-инструментов агента и browser sandbox нет; MCP-коннектор читает задачи как источник, но не даёт модели новых инструментов.
 - Нет отдельных embedding-маршрутов/pgvector.
 - Персистентных графовых checkpoints нет; прерывание HTTP-запроса оставляет run в состоянии `running`, пока его не завершит повторный запрос/оператор. Для v0.1 чат синхронный и ограничен таймаутом.
 

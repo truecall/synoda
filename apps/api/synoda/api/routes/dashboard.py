@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from synoda.agent.model_gateway import ModelGateway
 from synoda.api.deps import AuthContext, get_auth, get_workspace
 from synoda.core.config import get_settings
 from synoda.core.database import get_db
@@ -219,10 +220,11 @@ async def dashboard(
         data["is_stale"] = is_stale
         integration_health.append(data)
 
-    primary = cfg.ai_primary_configured
-    ai_allowed = bool(
-        (primary and (cfg.ai_location == "local" or workspace.allow_external_ai))
-        or (cfg.ai_fallback_configured and (cfg.ai_fallback_location == "local" or workspace.allow_external_ai))
+    gateway = ModelGateway()
+    ai_routes, ai_source = await gateway.get_effective_routes(db)
+    ai_allowed = bool(gateway.filter_allowed(ai_routes, workspace))
+    primary_route = next((route for route in ai_routes if route.name == "primary"), None) or (
+        ai_routes[0] if ai_routes else None
     )
     if attention_count:
         top_titles = "; ".join(event.subject for event, _state, _account in attention_rows[:3])
@@ -265,9 +267,10 @@ async def dashboard(
         "feed": [event_out(event, account=account, state=state) for event, state, account in feed_rows],
         "integrations": integration_health,
         "agent": {
-            "configured": cfg.ai_any_configured,
+            "configured": bool(ai_routes),
             "allowed_for_workspace": ai_allowed,
-            "location": cfg.ai_location if primary else cfg.ai_fallback_location,
-            "model": cfg.ai_model if primary else (cfg.ai_fallback_model if cfg.ai_fallback_configured else None),
+            "location": primary_route.location if primary_route else None,
+            "model": primary_route.model if primary_route else None,
+            "source": ai_source,
         },
     }

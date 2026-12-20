@@ -51,7 +51,9 @@ function describeAssistantError(error: unknown): ChatBanner {
   if (code === 'AI_NOT_CONFIGURED' || status === 503) {
     return {
       title: 'ИИ-маршрут не настроен или недоступен',
-      message: message || 'Администратору нужно задать параметры модели в окружении backend.',
+      message:
+        message ||
+        'Проверьте маршрут и провайдера в разделе «Настройки → ИИ и приватность» — подключение можно исправить прямо в интерфейсе.',
       settingsLink: true,
     };
   }
@@ -78,37 +80,37 @@ function describeAssistantError(error: unknown): ChatBanner {
 
 function modelChipInfo(models: ModelsStatus | undefined): { label: string; tone: string; title: string } | null {
   if (!models) return null;
-  if (!models.ai.enabled) {
-    return { label: 'ИИ отключён', tone: 'off', title: 'ИИ отключён в конфигурации сервера' };
-  }
-  if (!models.ai.configured) {
-    return { label: 'Модель не настроена', tone: 'off', title: 'Ни один маршрут модели не настроен' };
+  if (!models.ai.enabled || !models.ai.configured) {
+    return {
+      label: 'Модель не настроена',
+      tone: 'off',
+      title: 'Добавьте провайдера в разделе «Настройки → ИИ и приватность»',
+    };
   }
   if (!models.workspace.allowed_for_workspace) {
     return { label: 'Внешний ИИ закрыт', tone: 'off', title: 'Для этого пространства внешняя модель запрещена' };
   }
-  const location = models.primary.location === 'local' ? 'локально' : 'внешний';
+  const activeRoute =
+    [models.primary, models.fallback].find(
+      (route) => route.configured && (route.is_local || models.workspace.allow_external_ai),
+    ) ??
+    (models.primary.configured ? models.primary : models.fallback.configured ? models.fallback : null);
+  const location = activeRoute?.is_local || activeRoute?.location === 'local' ? 'локально' : 'внешний';
+  const source = activeRoute?.source ?? models.source ?? models.ai.source;
+  const sourceLabel = source === 'env' ? 'переменные окружения' : 'сохранённые провайдеры';
   return {
-    label: `${models.ai.model ?? 'Модель'} · ${location}`,
+    label: `${activeRoute?.model ?? models.ai.model ?? 'Модель'} · ${location}`,
     tone: 'on',
-    title: `Провайдер: ${models.ai.provider_label || '—'} · ${location}`,
+    title: `Провайдер: ${activeRoute?.label ?? models.ai.provider_label ?? '—'} · ${location} · источник: ${sourceLabel}`,
   };
 }
 
 function setupBanner(models: ModelsStatus): ChatBanner | null {
-  if (!models.ai.enabled) {
+  if (!models.ai.enabled || !models.ai.configured) {
     return {
-      title: 'ИИ отключён в конфигурации сервера',
+      title: 'ИИ-провайдер не настроен',
       message:
-        'Администратор может включить SYNODA_AI_ENABLED=true и задать маршрут модели в окружении backend. История диалогов доступна для чтения.',
-      settingsLink: true,
-    };
-  }
-  if (!models.ai.configured) {
-    return {
-      title: 'ИИ-маршрут не настроен',
-      message:
-        'Укажите параметры модели в окружении backend — ключи и секреты не отображаются в интерфейсе. История диалогов доступна для чтения.',
+        'Добавьте провайдера модели в разделе «Настройки → ИИ и приватность» — теперь это можно сделать прямо в интерфейсе, без доступа к серверу. История диалогов доступна для чтения.',
       settingsLink: true,
     };
   }

@@ -27,9 +27,11 @@ export function ConnectorFields({
         const inputId = `${idPrefix}-${field.name}`;
         const value = values[field.name] ?? '';
         const isSelect = field.type === 'select';
+        const isTextarea = field.type === 'textarea';
         const inputType =
           field.type === 'password' ? 'password' : field.type === 'number' ? 'number' : 'text';
         const options = Array.isArray(field.options) ? field.options : [];
+        const hint = field.secret ? secretHint : field.hint;
         return (
           <Field
             key={field.name}
@@ -37,11 +39,7 @@ export function ConnectorFields({
             required={Boolean(field.required)}
             optional={!field.required}
             error={errors[field.name] ?? null}
-            hint={
-              field.secret
-                ? secretHint
-                : undefined
-            }
+            hint={hint}
           >
             {isSelect ? (
               <select
@@ -58,6 +56,18 @@ export function ConnectorFields({
                   </option>
                 ))}
               </select>
+            ) : isTextarea ? (
+              <textarea
+                id={inputId}
+                className="input"
+                rows={3}
+                value={value}
+                onChange={(event) => onChange(field.name, event.target.value)}
+                placeholder={field.placeholder}
+                required={Boolean(field.required)}
+                autoComplete="off"
+                spellCheck={false}
+              />
             ) : (
               <input
                 id={inputId}

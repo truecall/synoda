@@ -33,9 +33,21 @@ Base URL: `/api/v1`. Полная машиночитаемая схема: [open
 ### Профиль и пространства
 - `GET /me`
 - `PATCH /settings` — плоский объект с полями User/Settings; для погоды обязательны `weather_latitude`+`weather_longitude` при включении.
-- `GET /settings/models?workspace_id=...` → `{ai,primary,fallback,workspace:{allow_external_ai,allowed_for_workspace},limits,background_analysis_enabled,telegram_configured}`.
+- `GET /settings/models?workspace_id=...` → `{ai,primary,fallback,workspace:{allow_external_ai,allowed_for_workspace},limits,background_analysis_enabled,telegram_configured,source}`. `primary/fallback` содержат `{configured,label,model,location,is_local,protocol,provider_id,source}`; `location`/`label` равны `null`, если маршрут не настроен. `source` — `database|env|none`. `telegram_configured` теперь учитывает и Telegram-коннектор, подключённый в интерфейсе.
 - `GET /workspaces` → `{items}`; `POST /workspaces` `{name,kind,description?,allow_external_ai}`; `PATCH /workspaces/{id}` `{name?,description?,allow_external_ai?}`.
 - `GET /export?workspace_id=...` → JSON-файл (fetch как blob).
+
+### Настройка ИИ-провайдеров (глобально для сервера)
+- `GET /settings/ai` → `{providers:AiProvider[],templates:AiProviderTemplate[],routes:{primary_provider_id,fallback_provider_id,source:"database|env|none"},effective:AiStatus,limits:{daily_token_limit,timeout_seconds,max_tool_iterations},env:{ai_enabled,configured}}`.
+- `AiProviderTemplate`: `{id,label,description,protocol:"openai_compatible|anthropic",protocol_label,base_url,default_model,models:string[],api_key_required,api_key_placeholder,is_local,docs_url}`. Шаблоны: `openai,anthropic,google,deepseek,openrouter,groq,mistral,xai,together,ollama,lmstudio,vllm,custom_openai,custom_anthropic`.
+- `AiProvider`: `{id,name,template_id,template_label,protocol,protocol_label,base_url,model,location:"external|local",is_local,has_api_key,is_primary,is_fallback,input_cost_per_million:number|null,output_cost_per_million:number|null,currency,last_check_at,last_check_ok:boolean|null,last_check_error:string|null,last_check_latency_ms:number|null,created_at,updated_at}`. Секреты не возвращаются; `has_api_key` — единственный признак наличия ключа.
+- `POST /settings/ai/providers` — `{template_id,name?,protocol?,base_url,model,api_key?,location?,input_cost_per_million?,output_cost_per_million?,currency?,activate?:"primary|fallback|none"}` → `{provider,ai}` (201). Первый провайдер автоматически становится primary. Для шаблонов с `api_key_required` ключ обязателен.
+- `PATCH /settings/ai/providers/{id}` — любые из `{name,protocol,base_url,model,api_key?,clear_api_key?,location,input_cost_per_million,output_cost_per_million,currency}` → `{provider,ai}`. Если `api_key` не передан (или пустая строка обработана как «не менять»), сохранённый ключ остаётся. `clear_api_key:true` недоступен для шаблонов, требующих ключ (422). При изменении адреса/модели/ключа предыдущая проверка сбрасывается.
+- `DELETE /settings/ai/providers/{id}` → `{ok,ai}`. Если провайдер был primary/fallback, роль освобождается; при отсутствии активных провайдеров в БД начинают действовать env-маршруты (если они настроены).
+- `PUT /settings/ai/routes` — `{primary_provider_id:string|null,fallback_provider_id:string|null}` → `{routes,ai}`. Один id нельзя назначить в обе роли (422).
+- `POST /settings/ai/providers/{id}/test` → `{ok:boolean,error:string|null,latency_ms:number|null,provider}`. HTTP 200 и при неуспешной проверке: смотреть `ok`/`error`. Может занять до ~30 секунд.
+- Приоритет: активные провайдеры из БД перекрывают env-маршруты. Env-маршруты (`SYNODA_AI_*`) поддерживают только OpenAI-compatible и остаются резервным способом настройки; `SYNODA_AI_ENABLED=false` не отключает провайдеров из интерфейса. Реальные `ai` статусы в `/me`, `/settings`, `/dashboard.agent` рассчитываются по эффективным маршрутам; добавлены поля `source`, `protocol`, `primary_provider_id`, `fallback_provider_id`, `fallback_location`.
+- SSE-события с `entity_type:"ai_settings"` (рассылаются во все workspace) должны инвалидировать `ai-settings`, `models`, `me`, `dashboard`, `threads`.
 
 ### Главная, лента, поиск
 - `GET /dashboard?workspace_id=...` → `{workspace,generated_at,local_date,local_time,timezone,greeting_name,summary:{headline,text,generated_by},counts:{attention,unread,critical_unread,open_tasks,overdue_tasks,tasks_due_today,today_meetings,integrations_attention},attention:Event[],upcoming:[{kind:"calendar|task",id,title,sort_at,item,...}],feed:Event[],integrations:Integration[]+{is_stale},agent:{configured,allowed_for_workspace,location,model}}`.
@@ -52,7 +64,7 @@ Base URL: `/api/v1`. Полная машиночитаемая схема: [open
 - `GET /calendar?workspace_id=...&from=ISO&to=ISO` → `{items:CalendarEvent[],from,to}`. По умолчанию from=now−7d, to=now+30d; range ≤366 дней.
 
 ### Интеграции и webhook
-- `GET /integrations/connectors` → `{items: ConnectorInfo[]}`; `ConnectorInfo = {type,label,description,read_only,supports_poll,supports_webhook,requires_credentials,scopes,fields:[{name,label,type:"text|password|number|select",required?,default?,options?,placeholder?,secret?}]}`. `type` в connectors: `demo`, `webhook`, `imap`, `bitrix24`, `ics`.
+- `GET /integrations/connectors` → `{items: ConnectorInfo[]}`; `ConnectorInfo = {type,label,description,read_only,supports_poll,supports_webhook,requires_credentials,scopes,fields:[{name,label,type:"text|textarea|password|number|select",required?,default?,options?,placeholder?,secret?,hint?}]}`. `type` в connectors: `demo`, `webhook`, `imap`, `bitrix24`, `ics`, `mcp`, `telegram`. Секретные поля (`secret:true`) отправлять в `credentials`, остальные — в `config`; `textarea` использовать для длинных JSON-значений.
 - `GET /integrations?workspace_id=...` → `{items:Integration[]}`.
 - `POST /integrations` `{workspace_id,connector_type,display_name?,config,credentials}` → `{integration,webhook_secret?}`. Поля из `fields` с `secret:true` отправлять в `credentials`, остальные в `config`; числа приводить к number. Секреты возвращаются только один раз при создании webhook.
 - `PATCH /integrations/{id}` `{display_name?,status?:"active|paused",config?}` → `{integration}`.

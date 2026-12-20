@@ -16,9 +16,9 @@ SYNODA собирает письма, задачи, встречи и событ
 - **Главная-панорама:** приветствие, часы и дата в вашем часовом поясе, сводка правил, «Требует внимания» с объяснением причин, ближайшие встречи и дедлайны, лента.
 - **Входящие:** фильтры по статусу, приоритету, источнику и тексту; курсорная пагинация; прочитано, отложить, архивировать, отметить важным; безопасный просмотр полного текста и переход к первоисточнику.
 - **Календарь и задачи:** неделя/повестка, внешние задачи только для чтения и локальные задачи SYNODA; просрочки и сроки.
-- **Интеграции:** demo-источник, подписанные webhook-события, почта IMAP (пароль приложения), задачи и комментарии Bitrix24, календарь ICS с повторами. Статусы `active / paused / degraded / auth_required / disabled`, ручной sync, backoff, повторная авторизация, ротация webhook-секрета, удаление с выбором «оставить историю / удалить локальные копии».
-- **Правила и уведомления:** приоритеты critical/high/normal/low с причинами; наблюдения по словам/типам/источникам с cooldown; тихие часы; дневной лимит; критическое исключение; утренняя/вечерняя сводка; центр уведомлений; опциональный Telegram-канал (исходящие, без текста письма).
-- **Ассистент:** OpenAI-compatible chat (OpenAI, DeepSeek, OpenRouter, vLLM, Ollama и др.), primary/fallback, контекст только выбранного workspace, read-only инструменты, ссылки на события, usage/стоимость/дневной лимит, понятные ошибки.
+- **Интеграции:** demo-источник, подписанные webhook-события, почта IMAP (пароль приложения), задачи и комментарии Bitrix24, календарь ICS с повторами, **MCP-серверы задач** (Streamable HTTP) и **Telegram-бот** (входящие сообщения и уведомления). Статусы `active / paused / degraded / auth_required / disabled`, ручной sync, backoff, повторная авторизация, ротация webhook-секрета, удаление с выбором «оставить историю / удалить локальные копии».
+- **Правила и уведомления:** приоритеты critical/high/normal/low с причинами; наблюдения по словам/типам/источникам с cooldown; тихие часы; дневной лимит; критическое исключение; утренняя/вечерняя сводка; центр уведомлений; Telegram-канал через подключённого бота (исходящие, без текста письма).
+- **Ассистент:** настройка провайдеров прямо в веб-интерфейсе по шаблонам (OpenAI, Anthropic Claude, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Ollama, LM Studio, vLLM, custom), OpenAI-compatible и Anthropic Messages API, primary/fallback, проверка соединения, ключи шифруются в БД, контекст только выбранного workspace, read-only инструменты, ссылки на события, usage/стоимость/дневной лимит, понятные ошибки.
 - **Фоновый анализ (opt-in):** для high/critical событий при включённом `ai_background_analysis` модель предлагает объяснение/уверенность и может повысить неоднозначное событие до high; critical не понижается, предложения и кандидаты в память не исполняются автоматически.
 - **Память:** «что ассистент знает», ручное подтверждение/исправление/удаление, версии, исключение из AI-контекста, привязка к workspace.
 - **Центр согласований:** R2-действие `email.send` через SMTP; неизменяемые аргументы и SHA-256; подтверждение конкретного черновика; отказ; истечение срока; состояние `unknown` и ручная сверка при неопределённом результате. Повторное подтверждение не отправляет письмо второй раз.
@@ -71,9 +71,11 @@ sudo ./infra/deploy.sh
 
 ## Настройка ИИ (необязательно)
 
-По умолчанию `SYNODA_AI_ENABLED=false`. Чтобы включить ассистента, добавьте в `infra/.env` параметры OpenAI-compatible endpoint и перезапустите `api`/`worker`/`scheduler`. Подробно с примерами для OpenAI, DeepSeek и локального Ollama: **[docs/operations/ai-setup.md](docs/operations/ai-setup.md)**.
+По умолчанию ИИ выключен. Откройте **Настройки → ИИ и приватность → Добавить провайдера**, выберите шаблон сервиса (OpenAI, Anthropic Claude, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Ollama, LM Studio, vLLM или custom), вставьте ключ и нажмите **Проверить соединение**. Доступ к серверу и правка `.env` не нужны. Legacy-настройка через `SYNODA_AI_*` в `infra/.env` тоже поддерживается (только OpenAI-compatible). Подробно: **[docs/operations/ai-setup.md](docs/operations/ai-setup.md)**.
 
-Важно: внешний маршрут требует явного согласия для каждого workspace — **Настройки → ИИ и приватность → Разрешить внешнюю модель**. Локальный маршрут (`SYNODA_AI_LOCATION=local`) разрешён без этого флага. Ключи хранятся только в окружении и никогда не возвращаются API и не попадают в промпт.
+Важно: внешний маршрут требует явного согласия для каждого workspace — **Настройки → ИИ и приватность → Разрешить внешние ИИ-модели**. Локальный маршрут (`location=local`) разрешён без этого флага. Ключи из интерфейса шифруются в PostgreSQL, ключи из env остаются в окружении; ни те, ни другие не возвращаются API и не попадают в промпт. Провайдеры из интерфейса имеют приоритет над env-маршрутами.
+
+Новые коннекторы: [MCP-серверы задач](docs/connectors/mcp.md) и [Telegram-бот](docs/connectors/telegram.md).
 
 ## Архитектура
 
@@ -88,7 +90,7 @@ sudo ./infra/deploy.sh
 
 - Durable ingestion: webhook/poll → `raw_inbox` + job → нормализация → `events` + `outbox` → правила/уведомления → SSE.
 - Очередь и outbox в PostgreSQL, без Redis/Celery (осознанное решение для масштаба одного владельца, см. ADR).
-- Ассистент — ограниченный оркестратор с allowlist инструментов и OpenAI-compatible gateway; не является источником истины и не имеет права на внешние записи без approval.
+- Ассистент — ограниченный оркестратор с allowlist инструментов и модельным gateway (OpenAI-compatible + Anthropic Messages); не является источником истины и не имеет права на внешние записи без approval.
 
 Подробнее: [docs/architecture/overview.md](docs/architecture/overview.md), [потоки и состояния](docs/architecture/flows.md), [ADR](docs/adr/).
 
@@ -151,7 +153,8 @@ CI (`.github/workflows/ci.yml`) запускает backend-тесты с Postgre
 | [docs/adr/](docs/adr/) | решения: монолит+PostgreSQL, auth, runtime агента, политика AI, durable approvals |
 | [docs/api/](docs/api/) | OpenAPI, UI-контракт API |
 | [docs/operations/deploy.md](docs/operations/deploy.md) | Debian 13, обновление, откат, backup/restore, troubleshooting |
-| [docs/operations/ai-setup.md](docs/operations/ai-setup.md) | подключение OpenAI-compatible моделей, приватность, лимиты |
+| [docs/operations/ai-setup.md](docs/operations/ai-setup.md) | подключение моделей в интерфейсе и через env, шаблоны провайдеров, приватность, лимиты |
+| [docs/connectors/mcp.md](docs/connectors/mcp.md) · [docs/connectors/telegram.md](docs/connectors/telegram.md) | MCP-серверы задач и Telegram-бот: настройка, поля, ограничения |
 | [docs/connector-sdk/README.md](docs/connector-sdk/README.md) | контракт коннектора, формат webhook, как добавить источник |
 | [SECURITY.md](SECURITY.md) | модель безопасности, что сделать владельцу, ограничения |
 | [CHANGELOG.md](CHANGELOG.md) | изменения версии 0.1.0 |
@@ -160,10 +163,10 @@ CI (`.github/workflows/ci.yml`) запускает backend-тесты с Postgre
 
 - Нет OIDC/MFA/TOTP, многопользовательских ролей и SaaS-функций.
 - Нет автоматического извлечения обязательств, автоматического применения предложений памяти/правил, pgvector/embeddings; фоновый анализ ограничен opt-in классификацией high/critical событий.
-- Вложения не сохраняются и не индексируются; нет knowledge base, MCP/browser sandbox, голоса, Web Push, native-клиентов.
+- Вложения не сохраняются и не индексируются; нет knowledge base, MCP browser sandbox, голоса, Web Push, native-клиентов. MCP-коннектор читает только задачи через Streamable HTTP; stdio-MCP требует mcp-proxy.
 - Календарь — ICS-подписка; Google Calendar OAuth и CalDAV не реализованы. Почта — IMAP с паролем приложения; Gmail OAuth/PubSub push не реализованы.
 - Единственное внешнее write-действие — `email.send` (R2). Нет записи внешних задач/встреч/сообщений.
-- IMAP/Bitrix24/ICS/SMTP-коннекторы покрыты unit-тестами и моками, но не проверялись на живых аккаунтах заказчика; проведите PoC перед production.
+- IMAP/Bitrix24/ICS/SMTP/MCP/Telegram-коннекторы покрыты тестами и моками, но не проверялись на живых аккаунтах заказчика; проведите PoC перед production. Нативных коннекторов других мессенджеров (Slack, WhatsApp, Discord и т.п.) пока нет — только Telegram-бот и универсальный webhook.
 - Автоматический тест восстановления backup и нагрузочные цели (100 тыс. событий / 20 событий/с) не выполнялись.
 
 Полный перечень и остаточные риски: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).

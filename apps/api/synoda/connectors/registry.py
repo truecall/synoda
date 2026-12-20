@@ -5,6 +5,8 @@ from synoda.connectors.bitrix import Bitrix24Connector
 from synoda.connectors.demo import DemoConnector
 from synoda.connectors.ics import IcsConnector
 from synoda.connectors.imap import ImapConnector
+from synoda.connectors.mcp import McpConnector
+from synoda.connectors.telegram import TelegramConnector
 from synoda.connectors.types import ConnectorInfo
 from synoda.connectors.webhook import WEBHOOK_INFO, validate_webhook_connection
 from synoda.core.errors import AppValidationError
@@ -31,6 +33,8 @@ _CONNECTORS: dict[str, Connector] = {
     "imap": ImapConnector(),
     "bitrix24": Bitrix24Connector(),
     "ics": IcsConnector(),
+    "mcp": McpConnector(),
+    "telegram": TelegramConnector(),
 }
 
 

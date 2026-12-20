@@ -17,9 +17,9 @@ flowchart LR
     K --> DB
     S["scheduler · python -m synoda.worker scheduler"] --> J
     S --> DB
-    K -->|SMTP / IMAP / Bitrix24 / ICS| EXT["Внешние сервисы"]
+    K -->|SMTP / IMAP / Bitrix24 / ICS / MCP Streamable HTTP| EXT["Внешние сервисы"]
     K -->|Telegram Bot API| TG["Telegram"]
-    A -->|OpenAI-compatible HTTPS| LLM["LLM: cloud или Ollama"]
+    A -->|OpenAI-compatible или Anthropic Messages HTTPS| LLM["LLM: cloud или Ollama"]
     S -->|briefings, sync due, retention| DB
 ```
 
@@ -54,7 +54,7 @@ flowchart LR
 
 ## 5. Модель данных
 
-Основные таблицы: `users`, `sessions`, `workspaces`, `workspace_members`, `user_settings`, `source_accounts`, `sync_checkpoints`, `raw_inbox`, `external_objects`, `events`, `event_states`, `tasks`, `calendar_events`, `observations`, `ai_threads`, `ai_messages`, `memories`, `memory_versions`, `agent_runs`, `action_requests`, `tool_executions`, `notifications`, `model_usage`, `outbox`, `audit_log`, `stream_changes`, `jobs`. Определение — [models.py](../../apps/api/synoda/models.py), миграция — [initial schema](../../apps/api/migrations/versions/190cf13a7378_initial_schema.py).
+Основные таблицы: `users`, `sessions`, `workspaces`, `workspace_members`, `user_settings`, `source_accounts`, `sync_checkpoints`, `raw_inbox`, `external_objects`, `events`, `event_states`, `tasks`, `calendar_events`, `observations`, `ai_threads`, `ai_messages`, `memories`, `memory_versions`, `agent_runs`, `ai_providers`, `action_requests`, `tool_executions`, `notifications`, `model_usage`, `outbox`, `audit_log`, `stream_changes`, `jobs`. Определение — [models.py](../../apps/api/synoda/models.py), миграции — [initial schema](../../apps/api/migrations/versions/190cf13a7378_initial_schema.py) и [AI providers](../../apps/api/migrations/versions/0002_ai_providers.py).
 
 - Время — `timestamptz` в UTC; отображение и расписания используют IANA timezone пользователя.
 - Уникальность: `raw_inbox(source_account_id, idempotency_key)`, `events(workspace_id, source_account_id, dedupe_key)`, `external_objects(source_account_id, remote_type, remote_id)`, `notifications(channel, dedupe_key)`, `tool_executions(execution_key)`.
@@ -63,11 +63,11 @@ flowchart LR
 
 ## 6. Ассистент
 
-`agent/model_gateway.py` — адаптер OpenAI-compatible Chat Completions. Он не привязан к вендору: подходят OpenAI, DeepSeek, OpenRouter, vLLM, Ollama (`/v1`) и другие совместимые API. Маршруты `primary` и `fallback` настраиваются окружением.
+`agent/model_gateway.py` — модельный gateway с двумя адаптерами: OpenAI-compatible Chat Completions и Anthropic Messages API (`/messages`, `x-api-key`, `anthropic-version`, `tool_use`/`tool_result`). Провайдеры и их роли `primary`/`fallback` настраиваются в веб-интерфейсе (таблица `ai_providers`; API-ключи шифруются Fernet), с шаблонами популярных сервисов и проверкой соединения. Если активных провайдеров в БД нет, используются legacy-маршруты из окружения (`SYNODA_AI_*`, только OpenAI-compatible). Приоритет БД над env; смена провайдера не теряет историю и память.
 
 `agent/orchestrator.py`:
 
-1. Проверяет глобальную настройку, политику workspace (`allow_external_ai`) и дневной лимит токенов.
+1. Загружает эффективные маршруты (активные провайдеры из БД, иначе env), проверяет политику workspace (`allow_external_ai`) и дневной лимит токенов.
 2. Собирает ограниченный контекст: последние важные события, открытые задачи, встречи на 7 дней, подтверждённые включённые воспоминания, список SMTP-аккаунтов и последние 16 сообщений треда. Всё — только из текущего workspace.
 3. Вызывает модель с allowlist инструментов: `search_workspace`, `list_events`, `list_tasks`, `list_upcoming_calendar`, `propose_email`. Аргументы валидируются, workspace берётся из auth-контекста.
 4. Ограничивает число шагов `SYNODA_AI_MAX_TOOL_ITERATIONS`, пишет `agent_runs` и `model_usage` по каждому вызову, переключается на резервный маршрут при ошибке (если он разрешён политикой).
@@ -85,4 +85,4 @@ flowchart LR
 
 ## 8. Ограничения реализации
 
-См. [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). Ключевые: нет OIDC/MFA, автоматического извлечения обязательств, Web Push/голоса, вложений/OCR, pgvector, MCP/browser sandbox, Redis/Celery, полноценного multi-tenant. Фоновый анализ ограничен opt-in классификацией high/critical событий. Внешние коннекторы (IMAP, Bitrix24, ICS) требуют проверки на реальных аккаунтах заказчика; для календаря поддержан ICS-фид, а не OAuth Google Calendar/CalDAV.
+См. [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). Ключевые: нет OIDC/MFA, автоматического извлечения обязательств, Web Push/голоса, вложений/OCR, pgvector, браузерного/MCP-sandbox, Redis/Celery, полноценного multi-tenant. Фоновый анализ ограничен opt-in классификацией high/critical событий. Внешние коннекторы (IMAP, Bitrix24, ICS, MCP-серверы задач, Telegram-бот) требуют проверки на реальных аккаунтах заказчика; MCP-коннектор read-only и поддерживает Streamable HTTP; для календаря поддержан ICS-фид, а не OAuth Google Calendar/CalDAV. Нативных коннекторов других мессенджеров нет — только Telegram и универсальный webhook.

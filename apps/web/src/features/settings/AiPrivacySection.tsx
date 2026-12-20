@@ -3,15 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
-  Globe2,
   Layers,
   LockKeyhole,
-  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../../app/AuthProvider';
 import { useWorkspace } from '../../app/WorkspaceProvider';
-import { Badge, EmptyState, ErrorState, Skeleton, Switch, cn } from '../../components/ui';
+import { EmptyState, ErrorState, Skeleton, Switch, cn } from '../../components/ui';
 import { useToast } from '../../components/ToastProvider';
 import { api, getErrorMessage } from '../../lib/api';
 import type {
@@ -21,6 +19,7 @@ import type {
   UsageResponse,
   Workspace,
 } from '../../lib/types';
+import { AiProvidersPanel } from './AiProvidersPanel';
 import { applySettingsUpdate, formatCost, formatNumber } from './settingsUtils';
 
 function UsageSkeleton() {
@@ -37,6 +36,11 @@ function UsageSkeleton() {
   );
 }
 
+/**
+ * Section 05: a global AI provider manager followed by workspace-scoped
+ * privacy, background-analysis and usage controls. Existing policy/usage
+ * behaviour is preserved; provider setup is no longer an env-only instruction.
+ */
 export function AiPrivacySection() {
   const { me } = useAuth();
   const { workspaceId, currentWorkspace } = useWorkspace();
@@ -118,13 +122,21 @@ export function AiPrivacySection() {
   };
 
   const ai = models?.ai;
-  const setupMissing = Boolean(models && (!ai?.enabled || !ai?.configured));
-  const routeBlocked = Boolean(
-    models && ai?.enabled && ai?.configured && !models.workspace.allowed_for_workspace,
-  );
-  const routeReady = Boolean(
-    models && ai?.enabled && ai?.configured && models.workspace.allowed_for_workspace,
-  );
+  const aiReady = Boolean(ai?.configured && ai?.enabled);
+  const routeBlocked = Boolean(aiReady && models && !models.workspace.allowed_for_workspace);
+  const routeReady = Boolean(aiReady && models?.workspace.allowed_for_workspace);
+  const allowedRoutes = models
+    ? [models.primary, models.fallback].filter(
+        (route) => route.configured && (route.is_local || models.workspace.allow_external_ai),
+      )
+    : [];
+  const effectiveRoute =
+    allowedRoutes[0] ??
+    (models?.primary.configured ? models.primary : models?.fallback.configured ? models.fallback : null);
+  const effectiveLocation =
+    effectiveRoute?.is_local || effectiveRoute?.location === 'local'
+      ? 'локально'
+      : 'внешний провайдер';
   const usage = usageQuery.data;
   const backgroundChecked = settings?.ai_background_analysis ?? false;
   const usagePercent =
@@ -143,79 +155,40 @@ export function AiPrivacySection() {
             ИИ и приватность
           </h2>
           <p className="settings-section__desc">
-            Состояние маршрутов модели, политика внешних запросов и расход токенов этого пространства.
+            Провайдеры и маршруты моделей, политика внешних запросов и расход токенов. Провайдеры —
+            общие для всех пространств, политика и расход — для выбранного.
           </p>
         </div>
       </div>
       <div className="settings-section__body form-stack">
+        <AiProvidersPanel />
+
         {!workspaceId && (
           <EmptyState
             compact
             icon={Layers}
-            title="Нужно рабочее пространство"
-            description="Политика ИИ и расход токенов привязаны к выбранному пространству. Создайте или выберите пространство в верхнем меню."
+            title="Выберите рабочее пространство"
+            description="Политика внешних моделей, фоновая аналитика и расход токенов относятся к выбранному пространству. Провайдеры выше — общие для всех пространств."
           />
         )}
 
         {workspaceId && modelsQuery.isPending && (
-          <div className="ai-status-skeleton" aria-label="Проверяем маршруты модели">
-            <Skeleton width="100%" height={92} radius={14} />
-            <div className="ai-route-grid">
-              <Skeleton width="100%" height={126} radius={14} />
-              <Skeleton width="100%" height={126} radius={14} />
-            </div>
+          <div className="ai-policy-skeleton" aria-label="Загружаем политику пространства">
+            <Skeleton width="100%" height={168} radius={15} />
           </div>
         )}
 
         {workspaceId && modelsQuery.isError && (
           <ErrorState
-            title="Не удалось проверить состояние ИИ"
+            compact
+            title="Не удалось загрузить политику пространства"
             message={getErrorMessage(modelsQuery.error)}
             onRetry={() => void modelsQuery.refetch()}
           />
         )}
 
-        {models && ai && (
+        {workspaceId && models && ai && (
           <>
-            {setupMissing && (
-              <div className="ai-setup" role="status">
-                <span className="ai-setup__icon" aria-hidden="true">
-                  <AlertTriangle size={21} />
-                </span>
-                <div className="ai-setup__copy">
-                  <h3 className="ai-setup__title">
-                    {ai.enabled ? 'ИИ-маршрут не настроен' : 'ИИ отключён в конфигурации сервера'}
-                  </h3>
-                  <p>
-                    Чтобы ассистент мог отвечать, администратор SYNODA задаёт параметры модели в окружении
-                    backend-сервиса и перезапускает его. Ключи и секреты не показываются в интерфейсе и не
-                    хранятся в браузере.
-                  </p>
-                  <ul className="ai-setup__vars">
-                    <li>
-                      <code>SYNODA_AI_ENABLED=true</code> — включить ИИ на сервере
-                    </li>
-                    <li>
-                      <code>SYNODA_AI_BASE_URL</code>, <code>SYNODA_AI_MODEL</code>,{' '}
-                      <code>SYNODA_AI_API_KEY</code> — основной маршрут
-                    </li>
-                    <li>
-                      <code>SYNODA_AI_LOCATION=local|external</code> — где работает модель
-                    </li>
-                    <li>
-                      <code>SYNODA_AI_FALLBACK_BASE_URL</code>, <code>SYNODA_AI_FALLBACK_MODEL</code>,{' '}
-                      <code>SYNODA_AI_FALLBACK_API_KEY</code>, <code>SYNODA_AI_FALLBACK_LOCATION</code> — резервный
-                      маршрут
-                    </li>
-                  </ul>
-                  <p className="ai-setup__small">
-                    Если параметры уже заданы, проверьте, что <code>SYNODA_AI_ENABLED=true</code> и сервис
-                    перезапущен. После настройки обновите страницу — состояние появится здесь автоматически.
-                  </p>
-                </div>
-              </div>
-            )}
-
             {routeBlocked && (
               <div className="ai-policy-warning" role="status">
                 <AlertTriangle size={20} aria-hidden="true" />
@@ -231,54 +204,24 @@ export function AiPrivacySection() {
               </div>
             )}
 
-            {routeReady && (
+            {routeReady && effectiveRoute && (
               <div className="ai-ready" role="status">
                 <span className="ai-ready__icon" aria-hidden="true">
                   <CheckCircle2 size={21} />
                 </span>
                 <div>
-                  <strong>Маршрут готов к работе</strong>
+                  <strong>Модели доступны в этом пространстве</strong>
                   <p>
-                    Активная модель: <strong>{ai.model ?? '—'}</strong> ·{' '}
-                    {ai.location === 'local' ? 'локальный маршрут' : 'внешний провайдер'}
-                    {ai.provider_label ? ` · ${ai.provider_label}` : ''}.
+                    Активный маршрут: <strong>{effectiveRoute.model ?? '—'}</strong> · {effectiveLocation}
+                    {effectiveRoute.label ? ` · ${effectiveRoute.label}` : ''}
+                    {effectiveRoute.source === 'env' || models.source === 'env'
+                      ? ' · переменные окружения'
+                      : ''}
+                    .
                   </p>
                 </div>
               </div>
             )}
-
-            <div className="ai-route-grid">
-              {[
-                { key: 'primary', title: 'Основной маршрут', route: models.primary },
-                { key: 'fallback', title: 'Резервный маршрут', route: models.fallback },
-              ].map(({ key, title, route }) => (
-                <div className={cn('ai-route', route.configured && 'ai-route--configured')} key={key}>
-                  <div className="ai-route__top">
-                    <span className="eyebrow">{title}</span>
-                    <Badge tone={route.configured ? 'green' : 'neutral'}>
-                      {route.configured ? 'Настроен' : 'Не настроен'}
-                    </Badge>
-                  </div>
-                  <div className="ai-route__model">{route.model ?? 'Модель не задана'}</div>
-                  <div className="ai-route__meta">
-                    <span>{route.label || 'Провайдер не указан'}</span>
-                    <span className="ai-route__location">
-                      {route.is_local ? (
-                        <>
-                          <ShieldCheck size={13} aria-hidden="true" />
-                          Локально
-                        </>
-                      ) : (
-                        <>
-                          <Globe2 size={13} aria-hidden="true" />
-                          Внешний провайдер
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
 
             <div className="ai-policy">
               <div className="ai-policy__head">
@@ -286,7 +229,7 @@ export function AiPrivacySection() {
                   <h3 className="settings-subblock__title">Политика пространства</h3>
                   <p>
                     Действует для «{currentWorkspace?.name ?? 'выбранного пространства'}» и не меняет другие
-                    пространства.
+                    пространства. Список провайдеров и маршруты выше — общие.
                   </p>
                 </div>
                 <span className="ai-policy__scope">только это пространство</span>
@@ -310,8 +253,8 @@ export function AiPrivacySection() {
                 disabled={backgroundMutation.isPending}
                 label="Фоновая аналитика событий"
                 description={
-                  !models.ai.configured
-                    ? 'Предпочтение можно включить заранее, но анализ не выполняется, пока ИИ-маршрут не настроен и не включён.'
+                  !aiReady
+                    ? 'Предпочтение можно включить заранее, но анализ не выполняется, пока в настройках выше не настроен и не включён ИИ-маршрут.'
                     : backgroundChecked
                       ? 'Новые события могут автоматически отправляться на анализ в рамках маршрута и лимитов.'
                       : 'События не анализируются в фоне. Ассистент отвечает только на ваши явные запросы.'
@@ -330,7 +273,8 @@ export function AiPrivacySection() {
                   <p>
                     Политика «только локально» означает, что внешние модели для пространства закрыты. Выбор
                     маршрута и запрет внешних запросов проверяются на сервере при каждом обращении к
-                    ассистенту.
+                    ассистенту. Список провайдеров и их ключи общие для всех пространств, а этот переключатель
+                    действует только на выбранное.
                   </p>
                 </div>
               </div>

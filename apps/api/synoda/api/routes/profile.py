@@ -3,33 +3,19 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from synoda.agent.model_gateway import ModelGateway
 from synoda.api.deps import AuthContext, accessible_workspaces, get_auth, get_workspace, user_settings
 from synoda.core.config import get_settings
 from synoda.core.database import get_db
 from synoda.core.errors import AppValidationError
 from synoda.models import Workspace
 from synoda.schemas import SettingsUpdate
+from synoda.services.ai_providers import build_ai_status, route_public
 from synoda.services.audit import add_audit
+from synoda.services.notifications import telegram_configured_for_workspace
 from synoda.services.presenters import settings_out, user_out, workspace_out
 
 router = APIRouter(tags=["profile"])
-
-
-def _ai_status() -> dict:
-    cfg = get_settings()
-    primary = cfg.ai_primary_configured
-    fallback = cfg.ai_fallback_configured
-    using_primary = primary
-    return {
-        "configured": cfg.ai_any_configured,
-        "enabled": cfg.ai_enabled,
-        "location": cfg.ai_location if using_primary else ("external" if not fallback else cfg.ai_fallback_location),
-        "provider_label": cfg.ai_provider_label if using_primary else cfg.ai_fallback_label,
-        "model": cfg.ai_model if primary else (cfg.ai_fallback_model if fallback else None),
-        "fallback_configured": cfg.ai_fallback_configured,
-        "fallback_model": cfg.ai_fallback_model if cfg.ai_fallback_configured else None,
-        "fallback_location": cfg.ai_fallback_location,
-    }
 
 
 @router.get("/me")
@@ -42,7 +28,7 @@ async def me(auth: AuthContext = Depends(get_auth), db: AsyncSession = Depends(g
         "workspaces": [workspace_out(w) for w in workspaces],
         "settings": settings_out(row),
         "csrf_token": auth.session.csrf_token,
-        "ai": _ai_status(),
+        "ai": await build_ai_status(db),
     }
 
 
@@ -91,7 +77,7 @@ async def update_settings(
             details={"changed": sorted(changed)},
         )
     await db.commit()
-    return {"user": user_out(auth.user), "settings": settings_out(row), "ai": _ai_status()}
+    return {"user": user_out(auth.user), "settings": settings_out(row), "ai": await build_ai_status(db)}
 
 
 @router.get("/settings/models")
@@ -102,27 +88,16 @@ async def model_routes(
 ) -> dict:
     cfg = get_settings()
     row = await user_settings(db, auth.user)
-    status = _ai_status()
-    allowed_for_workspace = bool(
-        (cfg.ai_primary_configured and (cfg.ai_location == "local" or workspace.allow_external_ai))
-        or (cfg.ai_fallback_configured and (cfg.ai_fallback_location == "local" or workspace.allow_external_ai))
-    )
+    gateway = ModelGateway()
+    routes, source = await gateway.get_effective_routes(db)
+    primary = next((route for route in routes if route.name == "primary"), None)
+    fallback = next((route for route in routes if route.name == "fallback"), None)
+    status = await build_ai_status(db)
+    allowed_for_workspace = bool(gateway.filter_allowed(routes, workspace))
     return {
         "ai": status,
-        "primary": {
-            "configured": cfg.ai_primary_configured,
-            "label": cfg.ai_provider_label,
-            "model": cfg.ai_model if cfg.ai_primary_configured else None,
-            "location": cfg.ai_location,
-            "is_local": cfg.ai_location == "local",
-        },
-        "fallback": {
-            "configured": cfg.ai_fallback_configured,
-            "label": cfg.ai_fallback_label,
-            "model": cfg.ai_fallback_model if cfg.ai_fallback_configured else None,
-            "location": cfg.ai_fallback_location,
-            "is_local": cfg.ai_fallback_location == "local",
-        },
+        "primary": {**route_public(primary), "source": source},
+        "fallback": {**route_public(fallback), "source": source},
         "workspace": {
             "id": str(workspace.id),
             "allow_external_ai": workspace.allow_external_ai,
@@ -133,6 +108,7 @@ async def model_routes(
             "max_tool_iterations": cfg.ai_max_tool_iterations,
             "daily_token_limit": cfg.ai_daily_token_limit,
         },
-        "background_analysis_enabled": bool(cfg.ai_any_configured and row.ai_background_analysis),
-        "telegram_configured": cfg.telegram_configured,
+        "background_analysis_enabled": bool(routes and row.ai_background_analysis),
+        "telegram_configured": await telegram_configured_for_workspace(db, workspace.id),
+        "source": source,
     }

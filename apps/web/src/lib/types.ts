@@ -45,15 +45,136 @@ export interface Settings {
   updated_at: string;
 }
 
+export type AiRouteSource = 'database' | 'env' | 'none';
+export type AiProviderProtocol = 'openai_compatible' | 'anthropic';
+export type AiProviderRole = 'primary' | 'fallback' | 'none';
+
 export interface AiStatus {
   configured: boolean;
   enabled?: boolean;
-  location: 'local' | 'external' | string;
-  provider_label?: string;
+  location: string | null;
+  provider_label?: string | null;
   model: string | null;
+  source?: AiRouteSource;
+  protocol?: string | null;
+  primary_provider_id?: string | null;
   fallback_configured?: boolean;
   fallback_model?: string | null;
-  fallback_location?: string;
+  fallback_location?: string | null;
+  fallback_provider_id?: string | null;
+}
+
+export interface AiProviderTemplate {
+  id: string;
+  label: string;
+  description: string;
+  protocol: AiProviderProtocol;
+  protocol_label: string;
+  base_url: string;
+  default_model: string;
+  models: string[];
+  api_key_required: boolean;
+  api_key_placeholder: string;
+  is_local: boolean;
+  docs_url: string;
+}
+
+export interface AiProvider {
+  id: string;
+  name: string;
+  template_id: string;
+  template_label: string;
+  protocol: AiProviderProtocol | string;
+  protocol_label: string;
+  base_url: string;
+  model: string;
+  location: 'external' | 'local' | string;
+  is_local: boolean;
+  has_api_key: boolean;
+  is_primary: boolean;
+  is_fallback: boolean;
+  input_cost_per_million: number | null;
+  output_cost_per_million: number | null;
+  currency: string;
+  last_check_at: string | null;
+  last_check_ok: boolean | null;
+  last_check_error: string | null;
+  last_check_latency_ms: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiRoutesState {
+  primary_provider_id: string | null;
+  fallback_provider_id: string | null;
+  source: AiRouteSource;
+}
+
+export interface AiRoutesPayload {
+  primary_provider_id: string | null;
+  fallback_provider_id: string | null;
+}
+
+export interface AiSettingsLimits {
+  daily_token_limit: number;
+  timeout_seconds: number;
+  max_tool_iterations: number;
+}
+
+export interface AiSettingsResponse {
+  providers: AiProvider[];
+  templates: AiProviderTemplate[];
+  routes: AiRoutesState;
+  effective: AiStatus;
+  limits: AiSettingsLimits;
+  env: {
+    ai_enabled: boolean;
+    configured: boolean;
+  };
+}
+
+export interface AiProviderMutationResponse {
+  provider: AiProvider;
+  ai: AiStatus;
+}
+
+export interface AiRoutesMutationResponse {
+  routes: AiRoutesPayload;
+  ai: AiStatus;
+}
+
+export interface AiProviderTestResponse {
+  ok: boolean;
+  error: string | null;
+  latency_ms: number | null;
+  provider: AiProvider;
+}
+
+export interface AiProviderCreatePayload {
+  template_id: string;
+  name?: string;
+  protocol?: AiProviderProtocol;
+  base_url: string;
+  model: string;
+  api_key?: string;
+  location?: 'external' | 'local';
+  input_cost_per_million?: number | null;
+  output_cost_per_million?: number | null;
+  currency?: string;
+  activate?: AiProviderRole;
+}
+
+export interface AiProviderUpdatePayload {
+  name?: string;
+  protocol?: AiProviderProtocol;
+  base_url?: string;
+  model?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  location?: 'external' | 'local';
+  input_cost_per_million?: number | null;
+  output_cost_per_million?: number | null;
+  currency?: string;
 }
 
 export interface MeResponse {
@@ -78,31 +199,29 @@ export interface SettingsUpdateResponse {
   ai: AiStatus;
 }
 
+export interface AiRouteInfo {
+  configured: boolean;
+  label: string | null;
+  model: string | null;
+  location: string | null;
+  is_local: boolean;
+  protocol?: string | null;
+  provider_id?: string | null;
+  source?: AiRouteSource | null;
+}
+
+export interface ModelsAiStatus extends AiStatus {
+  enabled: boolean;
+  provider_label: string | null;
+  fallback_configured: boolean;
+  fallback_model: string | null;
+  fallback_location: string | null;
+}
+
 export interface ModelsStatus {
-  ai: {
-    configured: boolean;
-    enabled: boolean;
-    location: string;
-    provider_label: string;
-    model: string | null;
-    fallback_configured: boolean;
-    fallback_model: string | null;
-    fallback_location: string;
-  };
-  primary: {
-    configured: boolean;
-    label: string;
-    model: string | null;
-    location: string;
-    is_local: boolean;
-  };
-  fallback: {
-    configured: boolean;
-    label: string;
-    model: string | null;
-    location: string;
-    is_local: boolean;
-  };
+  ai: ModelsAiStatus;
+  primary: AiRouteInfo;
+  fallback: AiRouteInfo;
   workspace: {
     id: string;
     allow_external_ai: boolean;
@@ -115,6 +234,7 @@ export interface ModelsStatus {
   };
   background_analysis_enabled: boolean;
   telegram_configured: boolean;
+  source?: AiRouteSource;
 }
 
 export interface EventSourceInfo {
@@ -241,12 +361,13 @@ export interface DashboardIntegration extends Integration {
 export interface ConnectorField {
   name: string;
   label: string;
-  type: 'text' | 'password' | 'number' | 'select' | string;
+  type: 'text' | 'password' | 'number' | 'select' | 'textarea' | string;
   required?: boolean;
   default?: string | number | boolean | null;
   options?: Array<string | number>;
   placeholder?: string;
   secret?: boolean;
+  hint?: string;
 }
 
 export interface ConnectorInfo {

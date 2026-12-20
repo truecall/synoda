@@ -270,12 +270,17 @@ async def _tokens_used_today(db: AsyncSession, workspace: Workspace, user: User)
     return int(result.scalar_one() or 0)
 
 
-def _cost_for_route(input_tokens: int, output_tokens: int) -> float | None:
+def _cost_for_route(input_tokens: int, output_tokens: int, route: ModelRoute) -> float | None:
     cfg = get_settings()
-    if cfg.ai_input_cost_per_million is None and cfg.ai_output_cost_per_million is None:
+    input_price = route.input_cost_per_million
+    output_price = route.output_cost_per_million
+    if input_price is None and output_price is None:
+        input_price = cfg.ai_input_cost_per_million
+        output_price = cfg.ai_output_cost_per_million
+    if input_price is None and output_price is None:
         return None
-    input_price = cfg.ai_input_cost_per_million or 0.0
-    output_price = cfg.ai_output_cost_per_million or 0.0
+    input_price = input_price or 0.0
+    output_price = output_price or 0.0
     return round((input_tokens * input_price + output_tokens * output_price) / 1_000_000, 8)
 
 
@@ -290,7 +295,7 @@ async def _record_usage(
 ) -> None:
     input_tokens = result.input_tokens if result else 0
     output_tokens = result.output_tokens if result else 0
-    cost = _cost_for_route(input_tokens, output_tokens) if result else None
+    cost = _cost_for_route(input_tokens, output_tokens, route) if result else None
     db.add(
         ModelUsage(
             workspace_id=run.workspace_id,
@@ -300,7 +305,7 @@ async def _record_usage(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost=cost,
-            currency="USD" if cost is not None else None,
+            currency=(route.currency or "USD") if cost is not None else None,
             duration_ms=duration_ms,
             status=status,
         )
@@ -310,7 +315,7 @@ async def _record_usage(
         run.output_tokens = (run.output_tokens or 0) + output_tokens
         if cost is not None:
             run.cost = round((run.cost or 0.0) + cost, 8)
-            run.currency = "USD"
+            run.currency = route.currency or "USD"
         run.model_route = route.name
         run.model_name = route.model
         run.provider = route.label
@@ -384,15 +389,15 @@ async def run_chat(
 ) -> dict[str, Any]:
     cfg = get_settings()
     gateway = ModelGateway()
-    all_routes = gateway.all_routes()
+    all_routes = await gateway.all_routes(db)
     if not all_routes:
         raise AppError(
             503,
             "AI_NOT_CONFIGURED",
             "Маршрут модели не настроен. Лента, поиск и задачи продолжают работать без ИИ. "
-            "Укажите SYNODA_AI_ENABLED=true и параметры OpenAI-compatible модели в окружении сервера.",
+            "Откройте «Настройки → ИИ и приватность» и добавьте провайдера или задайте параметры в окружении сервера.",
         )
-    routes = gateway.allowed_routes(workspace)
+    routes = gateway.filter_allowed(all_routes, workspace)
     if not routes:
         raise AppError(
             403,

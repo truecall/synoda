@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from synoda.models import AuditLog, StreamChange
+from synoda.models import AuditLog, StreamChange, Workspace, utcnow
 
 
 async def add_audit(
@@ -38,3 +39,21 @@ async def add_audit(
 def publish_change(db: AsyncSession, workspace_id: Any, entity_type: str, entity_id: Any, action: str) -> None:
     """Queue an SSE invalidation event in the caller's transaction."""
     db.add(StreamChange(workspace_id=workspace_id, entity_type=entity_type, entity_id=str(entity_id), action=action))
+
+
+async def publish_global_change(db: AsyncSession, entity_type: str, entity_id: Any, action: str) -> None:
+    """Invalidate a global setting in every active workspace's SSE stream."""
+    workspace_ids = list((await db.execute(select(Workspace.id).where(Workspace.status == "active"))).scalars())
+    now = utcnow()
+    db.add_all(
+        [
+            StreamChange(
+                workspace_id=workspace_id,
+                entity_type=entity_type,
+                entity_id=str(entity_id),
+                action=action,
+                created_at=now,
+            )
+            for workspace_id in workspace_ids
+        ]
+    )

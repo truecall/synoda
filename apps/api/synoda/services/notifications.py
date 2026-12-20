@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from synoda.core.config import get_settings
+from synoda.core.crypto import decrypt_json
 from synoda.models import (
     CalendarEvent,
     Event,
@@ -44,6 +45,39 @@ def _parse_hhmm(value: str, default: time) -> time:
 
 def _minutes(value: time) -> int:
     return value.hour * 60 + value.minute
+
+
+async def telegram_transport_for_workspace(db: AsyncSession, workspace_id: Any) -> tuple[str | None, str]:
+    """Resolve the Bot API token from an active Telegram integration, then legacy env."""
+    accounts = list(
+        (
+            await db.execute(
+                select(SourceAccount)
+                .where(
+                    SourceAccount.workspace_id == workspace_id,
+                    SourceAccount.connector_type == "telegram",
+                    SourceAccount.status.in_(["active", "degraded"]),
+                )
+                .order_by(SourceAccount.created_at.asc())
+            )
+        ).scalars()
+    )
+    for account in accounts:
+        try:
+            credentials = decrypt_json(account.credentials_encrypted)
+        except ValueError:
+            continue
+        token = str(credentials.get("bot_token") or "").strip()
+        if token:
+            api_base = str((account.config or {}).get("api_base") or get_settings().telegram_api_base)
+            return token, api_base
+    cfg = get_settings()
+    return cfg.telegram_bot_token, cfg.telegram_api_base
+
+
+async def telegram_configured_for_workspace(db: AsyncSession, workspace_id: Any) -> bool:
+    token, _api_base = await telegram_transport_for_workspace(db, workspace_id)
+    return bool(token)
 
 
 def is_quiet_now(local_now: datetime, settings: UserSettings) -> bool:
@@ -192,7 +226,7 @@ async def handle_event_notifications(
     )
 
     if allowed and created and settings.telegram_notifications_enabled and settings.telegram_chat_id:
-        token = get_settings().telegram_bot_token
+        token, _api_base = await telegram_transport_for_workspace(db, event.workspace_id)
         if token:
             # Lock-screen-safe payload by default: no message text or preview in external channel.
             priority_label = _PRIORITY_LABELS.get(event.priority, event.priority)
@@ -217,12 +251,14 @@ async def handle_event_notifications(
     _ = suppressed_reason  # kept for future diagnostics; status already records the outcome
 
 
-async def send_telegram_message(text: str, chat_id: str) -> tuple[bool, str | None]:
+async def send_telegram_message(
+    text: str, chat_id: str, *, token: str | None = None, api_base: str | None = None
+) -> tuple[bool, str | None]:
     settings = get_settings()
-    token = settings.telegram_bot_token
+    token = token or settings.telegram_bot_token
     if not token:
         return False, "telegram_not_configured"
-    url = f"{settings.telegram_api_base.rstrip('/')}/bot{token}/sendMessage"
+    url = f"{(api_base or settings.telegram_api_base).rstrip('/')}/bot{token}/sendMessage"
     try:
         async with httpx.AsyncClient(timeout=12.0) as client:
             response = await client.post(
@@ -262,7 +298,11 @@ async def deliver_pending_notifications(db: AsyncSession, *, limit: int = 20, no
         if not chat_id:
             note.status = "failed"
             continue
-        ok, error_code = await send_telegram_message(note.body, chat_id)
+        token, api_base = await telegram_transport_for_workspace(db, note.workspace_id)
+        if not token:
+            note.status = "failed"
+            continue
+        ok, error_code = await send_telegram_message(note.body, chat_id, token=token, api_base=api_base)
         if ok:
             note.status = "sent"
             note.sent_at = utcnow()
@@ -406,11 +446,8 @@ async def create_due_briefings(db: AsyncSession, *, now: datetime | None = None)
             )
             if inserted:
                 created_count += 1
-                if (
-                    settings.telegram_notifications_enabled
-                    and settings.telegram_chat_id
-                    and get_settings().telegram_bot_token
-                ):
+                tg_token, _tg_api_base = await telegram_transport_for_workspace(db, workspace.id)
+                if settings.telegram_notifications_enabled and settings.telegram_chat_id and tg_token:
                     await _insert_notification(
                         db,
                         workspace_id=workspace.id,

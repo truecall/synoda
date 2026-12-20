@@ -134,7 +134,7 @@ async def analyze_event(db: AsyncSession, event_id: uuid.UUID | str) -> dict[str
     if user is None or settings is None or not settings.ai_background_analysis:
         return {"skipped": "disabled"}
     gateway = ModelGateway()
-    routes = gateway.allowed_routes(workspace)
+    routes = await gateway.allowed_routes(db, workspace)
     if not routes:
         return {"skipped": "no_allowed_route"}
     cfg = get_settings()
@@ -302,8 +302,7 @@ async def maybe_enqueue_analysis(
         return False
     if event.extra and event.extra.get("ai_analysis"):
         return False
-    cfg = get_settings()
-    if not cfg.ai_enabled or not ModelGateway().allowed_routes(workspace):
+    if not await ModelGateway().allowed_routes(db, workspace):
         return False
     from synoda.services.jobs import enqueue_job
 

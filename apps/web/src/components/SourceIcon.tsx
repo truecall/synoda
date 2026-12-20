@@ -5,6 +5,8 @@ import {
   Inbox,
   ListTodo,
   Mail,
+  Server,
+  Send,
   Webhook,
   type LucideIcon,
 } from 'lucide-react';
@@ -16,6 +18,8 @@ const SOURCE_ICON: Record<string, LucideIcon> = {
   ics: CalendarDays,
   webhook: Webhook,
   demo: FlaskConical,
+  mcp: Server,
+  telegram: Send,
   local: Inbox,
   email: Mail,
 };
@@ -26,6 +30,8 @@ const SOURCE_TONE: Record<string, string> = {
   ics: 'moss',
   webhook: 'violet',
   demo: 'amber',
+  mcp: 'blue',
+  telegram: 'clay',
   local: 'ink',
   email: 'clay',
 };

@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from synoda.api.routes import (
     agent,
+    ai_settings,
     auth,
     calendar,
     dashboard,
@@ -57,7 +58,9 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
         format='{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","message":"%(message)s"}',
     )
     logger.info(
-        "SYNODA API starting (environment=%s, ai_configured=%s)", settings.environment, settings.ai_any_configured
+        "SYNODA API starting (environment=%s, ai_env_configured=%s)",
+        settings.environment,
+        settings.ai_any_configured,
     )
     yield
     await dispose_engine()
@@ -201,6 +204,7 @@ async def health_ready(db: AsyncSession = Depends(get_db)) -> dict:
 PREFIX = "/api/v1"
 for router in (
     auth.router,
+    ai_settings.router,
     profile.router,
     workspaces.router,
     dashboard.router,

@@ -22,7 +22,7 @@ from synoda.services.jobs import enqueue_job
 
 logger = logging.getLogger(__name__)
 
-_POLL_TYPES = {"imap", "bitrix24", "ics", "demo"}
+_POLL_TYPES = {"imap", "bitrix24", "ics", "demo", "mcp", "telegram"}
 _POLLABLE = _POLL_TYPES - {"demo"}
 
 

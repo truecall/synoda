@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Send } from 'lucide-react';
 import { useAuth } from '../../app/AuthProvider';
 import {
@@ -272,18 +273,23 @@ export function NotificationsSection({ telegramConfigured }: { telegramConfigure
                 <div>
                   <div className="telegram-status__title">
                     {telegramReady
-                      ? 'Telegram-бот настроен на сервере'
+                      ? 'Telegram-бот подключён'
                       : telegramKnown
-                        ? 'Telegram-бот не настроен на сервере'
+                        ? 'Telegram-бот пока не подключён'
                         : 'Статус Telegram-бота недоступен'}
                   </div>
                   <p>
                     {telegramReady
-                      ? 'Можно включить доставку уведомлений в Telegram для указанного чата.'
+                      ? 'Бот из раздела «Интеграции → Telegram · бот» готов отправлять уведомления. Укажите Chat ID и включите доставку.'
                       : telegramKnown
-                        ? 'Администратор должен задать токен бота в окружении backend. Chat ID можно сохранить заранее — включать уведомления пока нельзя.'
-                        : 'Выберите рабочее пространство или обновите страницу, чтобы узнать, настроен ли бот на сервере.'}
+                        ? 'Подключите бота в разделе «Интеграции → Telegram · бот» — понадобится токен от @BotFather. После подключения укажите Chat ID и включите уведомления здесь; доступ к серверу не нужен. Chat ID можно сохранить заранее.'
+                        : 'Выберите рабочее пространство или обновите страницу, чтобы проверить, подключён ли Telegram-бот.'}
                   </p>
+                  {telegramKnown && !telegramReady && (
+                    <Link to="/integrations" className="text-link telegram-status__link">
+                      <span>Перейти к «Интеграции → Telegram · бот»</span>
+                    </Link>
+                  )}
                 </div>
               </div>
               <Switch
@@ -295,8 +301,8 @@ export function NotificationsSection({ telegramConfigured }: { telegramConfigure
                   telegramReady
                     ? 'Дублировать важные уведомления в Telegram.'
                     : telegramKnown
-                      ? 'Включение недоступно: серверный Telegram-бот не настроен.'
-                      : 'Ожидаем статус серверной конфигурации.'
+                      ? 'Сначала подключите Telegram-бота в разделе «Интеграции».'
+                      : 'Ожидаем статус интеграции Telegram.'
                 }
               />
             </div>

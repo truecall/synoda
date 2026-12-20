@@ -11,6 +11,7 @@ const ENTITY_TYPES = [
   'observation',
   'workspace',
   'notification',
+  'ai_settings',
 ] as const;
 
 const ACTIONS = ['created', 'updated', 'deleted'] as const;
@@ -39,6 +40,8 @@ const INVALIDATED_KEYS = [
   'usage',
   'search',
   'weather',
+  'ai-settings',
+  'models',
 ] as const;
 
 /**

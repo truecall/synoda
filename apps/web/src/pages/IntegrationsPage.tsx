@@ -309,6 +309,8 @@ export default function IntegrationsPage() {
       queryClient.invalidateQueries({ queryKey: ['actions', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['notifications', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['search', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['models'] }),
+      queryClient.invalidateQueries({ queryKey: ['me'] }),
     ]);
   };
 

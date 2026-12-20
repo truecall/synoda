@@ -4748,6 +4748,23 @@ button.citation-pill:hover {
   gap: 14px;
 }
 
+.connector-fields textarea.input {
+  min-height: 86px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.connector-transport-note {
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--muted);
+  font-size: 0.77rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 .connector-zero-fields {
   padding: 12px 13px;
   border: 1px solid var(--line-soft);

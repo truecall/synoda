@@ -263,6 +263,12 @@ export function ConnectIntegrationModal({
               />
             )}
 
+            {selectedConnector.type === 'mcp' && (
+              <p className="connector-transport-note">
+                MCP работает по Streamable HTTP. Для stdio-MCP используйте mcp-proxy.
+              </p>
+            )}
+
             <Field
               label="Название в интерфейсе"
               optional

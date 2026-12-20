@@ -538,6 +538,29 @@ class ModelUsage(UUIDPrimaryKey, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class AIProvider(UUIDPrimaryKey, Timestamps, Base):
+    """User-managed LLM connection. API keys are stored encrypted and never returned."""
+
+    __tablename__ = "ai_providers"
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    template_id: Mapped[str] = mapped_column(String(60), default="custom", nullable=False)
+    protocol: Mapped[str] = mapped_column(String(32), default="openai_compatible", nullable=False)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    location: Mapped[str] = mapped_column(String(16), default="external", nullable=False)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_fallback: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    input_cost_per_million: Mapped[float | None] = mapped_column(Float, nullable=True)
+    output_cost_per_million: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), default="USD", nullable=False)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_check_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_check_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_check_latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class Outbox(UUIDPrimaryKey, Base):
     __tablename__ = "outbox"
     __table_args__ = (Index("ix_outbox_status_available", "status", "available_at"),)

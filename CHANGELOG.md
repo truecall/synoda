@@ -8,6 +8,10 @@
 
 - `infra/bootstrap.sh` — запуск одной командой на пустом Debian 13: установка базовых пакетов, клонирование/обновление репозитория в `/opt/synoda` и передача в `infra/deploy.sh`.
 - `deploy.sh` автоматически создаёт swap 2 ГБ на серверах с RAM ≤ 6 ГБ, если активного swap ещё нет (`SYNODA_CREATE_SWAP=auto|false`, `SYNODA_SWAP_SIZE_MB`).
+- Настройка ИИ-провайдеров из веб-интерфейса: CRUD, primary/fallback, проверка соединения, индивидуальные цены, 14 шаблонов (OpenAI, Anthropic Claude, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral AI, xAI, Together AI, Ollama, LM Studio, vLLM и custom). Ключи шифруются в таблице `ai_providers` (миграция `0002_ai_providers`); env-маршруты сохранены как fallback.
+- Нативный адаптер Anthropic Messages API (`/messages`) с преобразованием системных сообщений, `tools`, `tool_use` и `tool_result`; модельный gateway выбирает протокол по провайдеру.
+- MCP-коннектор `mcp`: чтение задач по Streamable HTTP (JSON-RPC 2.0, SSE-ответы, `Mcp-Session-Id`, `tools/list`/`tools/call`), авторизация Bearer/собственным заголовком, автовыбор инструмента, `result_path`, `field_map`, дедупликация и upsert задач.
+- Telegram-коннектор `telegram`: подключение бота через интерфейс, `getUpdates` (message/edited_message/channel_post), фильтр `allowed_chat_ids`, курсор без дублей, входящие события `chat.message`; тот же токен используется для исходящих уведомлений.
 
 ### Fixed
 

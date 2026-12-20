@@ -49,9 +49,11 @@ export const CONNECTOR_LABEL: Record<string, string> = {
   imap: 'Почта IMAP',
   bitrix24: 'Bitrix24',
   ics: 'Календарь ICS',
+  mcp: 'MCP-сервер',
+  telegram: 'Telegram · бот',
 };
 
-export const CONNECTOR_OPTIONS = ['demo', 'webhook', 'imap', 'bitrix24', 'ics'];
+export const CONNECTOR_OPTIONS = ['demo', 'webhook', 'imap', 'bitrix24', 'ics', 'mcp', 'telegram'];
 
 export const INTEGRATION_STATUS_LABEL: Record<IntegrationStatus, string> = {
   active: 'Активна',

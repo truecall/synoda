@@ -59,6 +59,8 @@ export function ReauthorizeModal({
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: ['integrations', workspaceId] }),
           queryClient.invalidateQueries({ queryKey: ['dashboard', workspaceId] }),
+          queryClient.invalidateQueries({ queryKey: ['models'] }),
+          queryClient.invalidateQueries({ queryKey: ['me'] }),
         ]);
       }
       toast.success('Доступ обновлён', `«${response.integration.display_name}» снова готова к работе.`);
